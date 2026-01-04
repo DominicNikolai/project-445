@@ -1,162 +1,127 @@
-const _C = document.getElementById('c'),
-  CT = _C.getContext('2d'),
-  DIR = ['x', 'y'],
-  TEXTBOX = { str: 'HOVER!' },
-  PALETTE = [
-    'ffad70',
-    'f7d297',
-    'edb9a1',
-    'e697ac',
-    'b38dca',
-    '9c76db',
-    '705cb5',
-    '43428e',
-    '2c2142'
-  ],
-  POINTER = {},
-  PARTICLES = [],
-  N = PALETTE.length - 1;
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
 
-let rid = null;
+const text = { value: 'HOVER!' };
+const palette = [
+  'ffad70',
+  'f7d297',
+  'edb9a1',
+  'e697ac',
+  'b38dca',
+  '9c76db',
+  '705cb5',
+  '43428e',
+  '2c2142'
+];
+const pointer = { x: 0, y: 0 };
+const particles = [];
 
-function rand(max = 1, min = 0, dec = 0) {
-  return +(min + Math.random() * (max - min)).toFixed(dec);
-}
+let raf = null;
+
+const rand = (max = 1, min = 0, dec = 0) =>
+  +(min + Math.random() * (max - min)).toFixed(dec);
 
 class Particle {
-  constructor(x, y, rgb = [rand(128), rand(128), rand(128)]) {
-    /* original/ initial position */
+  constructor(x, y, rgb) {
     this.ox = x;
     this.oy = y;
-    /* current position */
-    this.cx = this.ox;
-    this.cy = this.oy;
-    /* original/ intial particle radius */
-    this.or = rand(1, 5);
-    this.cr = this.or;
-    this.pv = 0;
-    this.ov = 0;
+    this.x = x;
+    this.y = y;
+    this.r0 = rand(1, 5);
+    this.r = this.r0;
     this.f = rand(95, 65);
-    /* particle RGB */
-    this.rgb = rgb.map(c => Math.max(0, c + rand(-13, 13)));
+    this.rgb = rgb.map(v => Math.max(0, v + rand(-13, 13)));
   }
 
-  draw() {
-    /* only drawing on canvas stuff */
-    CT.fillStyle = `rgb(${this.rgb})`;
-    CT.beginPath();
-    CT.arc(this.cx, this.cy, this.cr, 0, 2 * Math.PI);
-    CT.closePath();
-    CT.fill();
+  step() {
+    const dxp = this.x - pointer.x;
+    const dyp = this.y - pointer.y;
+    const dp = Math.hypot(dxp, dyp) || 1;
+    const ap = Math.atan2(dyp, dxp);
+
+    const dxo = this.ox - this.x;
+    const dyo = this.oy - this.y;
+    const dox = Math.hypot(dxo, dyo) || 1;
+    const ao = Math.atan2(dyo, dxo);
+
+    const vp = this.f * Math.max(1, 1 / dp);
+    const vo = this.f * Math.max(1, 1 / dox);
+
+    this.x += Math.round(vp * Math.cos(ap) + vo * Math.cos(ao));
+    this.y += Math.round(vp * Math.sin(ap) + vo * Math.sin(ao));
+
+    ctx.fillStyle = `rgb(${this.rgb})`;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
+    ctx.fill();
   }
+}
 
-  move() {
-    /* only particle motion stuff */
-    if (POINTER.x && POINTER.y) {
-      let pdx = this.cx - POINTER.x,
-        pdy = this.cy - POINTER.y,
-        pd = Math.hypot(pdx, pdy),
-        pa = Math.atan2(pdy, pdx),
-        odx = this.ox - this.cx,
-        ody = this.oy - this.cy,
-        od = Math.hypot(odx, ody),
-        oa = Math.atan2(ody, odx);
+const dottify = () => {
+  const { x, y, w, h } = text;
+  const data = ctx.getImageData(x, y, w, h).data;
+  const dots = [];
 
-      /* oversimplified version where velocity is
-       * inversely proportional to distance squared */
-      this.pv = this.f * Math.max(1, 1 / Math.pow(pd, 1));
-      this.ov = od ? this.f * Math.max(1, 1 / Math.pow(od, 1)) : 0;
-
-      this.cx += Math.round(this.pv * Math.cos(pa) + this.ov * Math.cos(oa));
-      this.cy += Math.round(this.pv * Math.sin(pa) + this.ov * Math.sin(oa));
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3]) {
+      const px = (i / 4) % w;
+      const py = ~~(i / 4 / w);
+      if (!(px % 4) && !(py % 4)) {
+        dots.push({ x: px, y: py, rgb: data.slice(i, i + 3) });
+      }
     }
-
-    this.draw();
   }
-}
 
-function dottify() {
-  let data = CT.getImageData(TEXTBOX.x, TEXTBOX.y, TEXTBOX.w, TEXTBOX.h).data,
-    pixa = data
-      .reduce((a, c, i, o) => {
-        if (i % 4 === 0)
-          a.push({
-            x: (i / 4) % TEXTBOX.w,
-            y: ~~(i / 4 / TEXTBOX.w),
-            rgb: o.slice(i, i + 4)
-          });
-        return a;
-      }, [])
-      .filter(c => c.rgb[3] && !(c.x % 4) && !(c.y % 4));
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  particles.length = dots.length;
 
-  CT.clearRect(0, 0, _C.width, _C.height);
-  pixa.forEach((c, i) => {
-    PARTICLES[i] = new Particle(
-      TEXTBOX.x + c.x,
-      TEXTBOX.y + c.y,
-      c.rgb.slice(0, -1)
-    );
-    PARTICLES[i].draw();
+  dots.forEach((d, i) => {
+    particles[i] = new Particle(x + d.x, y + d.y, d.rgb);
   });
-  PARTICLES.splice(pixa.length, 99999);
-}
+};
 
-function write() {
-  CT.font = `900 ${TEXTBOX.h}px verdana, sans-serif`;
-  CT.textAlign = 'center';
-  CT.textBaseline = 'middle';
-  CT.letterSpacing = '8px';
+const write = () => {
+  ctx.font = `900 ${text.h}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
 
-  TEXTBOX.w = Math.round(CT.measureText(TEXTBOX.str).width);
-  TEXTBOX.x = 0.5 * (_C.width - TEXTBOX.w);
-  TEXTBOX.y = 0.5 * (_C.height - TEXTBOX.h);
+  text.w = Math.round(ctx.measureText(text.value).width);
+  text.x = (canvas.width - text.w) / 2;
+  text.y = (canvas.height - text.h) / 2;
 
-  let grd = CT.createLinearGradient(
-    TEXTBOX.x,
-    TEXTBOX.y,
-    TEXTBOX.x + TEXTBOX.w,
-    TEXTBOX.y + TEXTBOX.h
+  const g = ctx.createLinearGradient(
+    text.x,
+    text.y,
+    text.x + text.w,
+    text.y + text.h
   );
-  PALETTE.forEach((c, i) => grd.addColorStop(i / N, `#${c}`));
-  CT.fillStyle = grd;
+  palette.forEach((c, i) => g.addColorStop(i / (palette.length - 1), `#${c}`));
+  ctx.fillStyle = g;
 
-  CT.fillText(TEXTBOX.str, 0.5 * _C.width, 0.5 * _C.height);
-
+  ctx.fillText(text.value, canvas.width / 2, canvas.height / 2);
   dottify();
-}
+};
 
-function animate() {
-  CT.clearRect(0, 0, _C.width, _C.height);
+const animate = () => {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  particles.forEach(p => p.step());
+  raf = requestAnimationFrame(animate);
+};
 
-  PARTICLES.forEach(c => c.move());
-
-  rid = requestAnimationFrame(animate);
-}
-
-/* size canvas so it covers current window size */
-function size() {
-  if (rid) {
-    for (let i = 0; i < PARTICLES.length; i++) PARTICLES.pop();
-    cancelAnimationFrame(rid);
-    rid = null;
-  }
-
-  CT.clearRect(0, 0, _C.width, _C.height);
-  ['width', 'height'].forEach(
-    c => (_C[c] = +getComputedStyle(_C)[c].slice(0, -2))
-  );
-  TEXTBOX.h = ~~(_C.width / TEXTBOX.str.length);
-
+const resize = () => {
+  if (raf) cancelAnimationFrame(raf);
+  raf = null;
+  canvas.width = canvas.clientWidth;
+  canvas.height = canvas.clientHeight;
+  text.h = ~~(canvas.width / text.value.length);
   write();
-}
+};
 
-addEventListener('resize', size);
-
+addEventListener('resize', resize);
 addEventListener('pointermove', e => {
-  DIR.forEach(c => (POINTER[c] = e[c]));
-  if (!rid) animate();
+  pointer.x = e.x;
+  pointer.y = e.y;
+  if (!raf) animate();
 });
 
-(_ => {
-  size();
-})();
+resize();
