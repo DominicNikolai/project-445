@@ -9,6 +9,7 @@ html {
 
 body {
   background: #121212;
+  overflow: hidden;
 }
 
 canvas {
